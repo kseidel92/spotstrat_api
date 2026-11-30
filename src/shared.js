@@ -4,7 +4,7 @@ const INITIAL = Number(process.env.PAPER_INITIAL_BALANCE || 1000);
 const TAKER = 0.00075;
 const MAKER = 0.00075;
 const MIN_NET_RR = 1.15;
-const TRIAL_HOURS = Number(process.env.TRIAL_HOURS || 24);
+const TRIAL_HOURS = Number(process.env.TRIAL_HOURS || 0);
 const TRIAL_PROMPT_LIMIT = Number(process.env.TRIAL_PROMPT_LIMIT || 10);
 const LOCALES = ['pt-BR', 'en', 'es', 'es-MX', 'fr', 'de', 'ja'];
 
@@ -168,7 +168,7 @@ function publicUser(row) {
   if (!verified) desk = 'unverified';
   else if (open && row.plan_status === 'active' && row.plan_tier === 'pro') desk = 'pro';
   else if (open && row.plan_status === 'active' && row.plan_tier === 'paper') desk = 'paper';
-  else if (open) desk = 'trial';
+  else if (open && row.plan_status === 'trialing') desk = 'trial';
   else desk = 'expired';
   const daysLeft = open ? Math.max(1, Math.ceil((accessEnds - now) / 86400000)) : 0;
   return {

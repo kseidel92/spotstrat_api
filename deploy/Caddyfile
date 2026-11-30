@@ -1,0 +1,5 @@
+# TLS na VM GCP — Let's Encrypt automático (portas 80/443).
+api.spotstrat.com {
+	encode gzip
+	reverse_proxy api:8080
+}

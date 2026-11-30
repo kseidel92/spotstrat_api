@@ -1,0 +1,5 @@
+# Dev local com Docker (sem Caddy): docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+services:
+  api:
+    ports:
+      - "8080:8080"

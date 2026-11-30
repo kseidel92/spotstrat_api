@@ -31,7 +31,9 @@ function allow(key, max, windowMs) {
 }
 
 function otpEnabled() {
-  return process.env.RETURN_OTP_IN_RESPONSE !== 'false';
+  if (process.env.RETURN_OTP_IN_RESPONSE === 'true') return true;
+  if (process.env.RETURN_OTP_IN_RESPONSE === 'false') return false;
+  return process.env.NODE_ENV !== 'production';
 }
 
 function signAccess(user) {
@@ -231,6 +233,9 @@ function createHttp(desk) {
   });
 
   app.post('/v1/auth/register', async (req, res) => {
+    if (!allow(`register:${req.ip}`, 8, 3600_000)) {
+      return res.status(429).json({ error: 'rate_limited', message: 'Muitas tentativas de cadastro. Tente mais tarde.' });
+    }
     const email = String(req.body.email || '').trim().toLowerCase();
     const password = String(req.body.password || '');
     const phoneRaw = String(req.body.phone || '').trim();
@@ -298,8 +303,8 @@ function createHttp(desk) {
     const email = String(req.body.email || '').trim().toLowerCase();
     const locale = LOCALES.includes(req.body.locale) ? req.body.locale : 'pt-BR';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'invalid_body', message: 'E-mail inválido.' });
-    if (!allow(`forgot:${email}`, 1, 60_000) || !allow(`forgotip:${req.ip}`, 10, 3600_000)) {
-      return res.status(429).json({ error: 'rate_limited', message: 'Espere um minuto para pedir outro código.' });
+    if (!allow(`forgot:${email}`, 1, 30_000) || !allow(`forgotip:${req.ip}`, 15, 3600_000)) {
+      return res.status(429).json({ error: 'rate_limited', message: 'Espere 30 segundos para pedir outro código.' });
     }
     const { rows } = await pool.query('SELECT id, name, locale, email FROM users WHERE email = $1', [email]);
     if (rows[0]) {
@@ -382,9 +387,9 @@ function createHttp(desk) {
       try {
         await client.query('BEGIN');
         const inserted = await client.query(
-          `INSERT INTO users (email, google_sub, name, locale, email_verified_at, trial_started_at, trial_ends_at, plan_status)
-           VALUES ($1,$2,$3,$4, now(), now(), now() + ($5 || ' hours')::interval, 'trialing') RETURNING *`,
-          [email, googleSub, name || null, 'pt-BR', String(TRIAL_HOURS)],
+          `INSERT INTO users (email, google_sub, name, locale, email_verified_at, plan_status)
+           VALUES ($1,$2,$3,$4, now(), 'none') RETURNING *`,
+          [email, googleSub, name || null, 'pt-BR'],
         );
         await seedPresets(client, inserted.rows[0].id);
         await client.query('COMMIT');
@@ -445,22 +450,9 @@ function createHttp(desk) {
     const ok = await consumeCode(req.user.id, 'email', code);
     if (!ok) return res.status(400).json({ error: 'bad_code', message: 'Código de e-mail inválido ou vencido.' });
     await pool.query(
-      `UPDATE users SET
-         email_verified_at = COALESCE(email_verified_at, now()),
-         trial_started_at = CASE
-           WHEN trial_ends_at IS NULL AND plan_status = 'none' THEN COALESCE(trial_started_at, now())
-           ELSE trial_started_at
-         END,
-         trial_ends_at = CASE
-           WHEN trial_ends_at IS NULL AND plan_status = 'none' THEN now() + ($2 || ' hours')::interval
-           ELSE trial_ends_at
-         END,
-         plan_status = CASE
-           WHEN trial_ends_at IS NULL AND plan_status = 'none' THEN 'trialing'
-           ELSE plan_status
-         END
+      `UPDATE users SET email_verified_at = COALESCE(email_verified_at, now())
        WHERE id = $1`,
-      [req.user.id, String(TRIAL_HOURS)],
+      [req.user.id],
     );
     const fresh = await loadUser(req.user.id);
     if (fresh.email_verified_at) await maybeStripeCustomer(fresh);
@@ -499,22 +491,34 @@ function createHttp(desk) {
 
   app.post('/v1/auth/resend', auth, currentUser, async (req, res) => {
     const channel = req.body.channel === 'sms' ? 'sms' : 'email';
-    if (!allow(`resend:${req.user.id}:${channel}`, 1, 60_000)) {
-      return res.status(429).json({ error: 'rate_limited', message: 'Espere um minuto para pedir outro código.' });
+    if (!allow(`resend:${req.user.id}:${channel}`, 1, 30_000)) {
+      return res.status(429).json({ error: 'rate_limited', message: 'Espere 30 segundos para pedir outro código.' });
     }
-    if (!allow(`resendh:${req.user.id}:${channel}`, 5, 3600_000)) {
+    if (!allow(`resendh:${req.user.id}:${channel}`, 8, 3600_000)) {
       return res.status(429).json({ error: 'rate_limited', message: 'Limite de reenvios desta hora.' });
+    }
+    if (!allow(`resendip:${req.ip}`, 20, 3600_000)) {
+      return res.status(429).json({ error: 'rate_limited', message: 'Muitas tentativas deste dispositivo. Tente mais tarde.' });
     }
     if (channel === 'sms' && !req.user.phone_e164) return res.status(400).json({ error: 'invalid_body', message: 'Cadastre o celular antes.' });
     const code = await issueCode(req.user.id, channel);
-    const mail = channel === 'email'
-      ? await sendVerifyCode({ to: req.user.email, name: req.user.name, code, locale: req.user.locale })
-      : { sent: false };
+    let sent = false;
+    if (channel === 'email') {
+      const mail = await Promise.race([
+        sendVerifyCode({ to: req.user.email, name: req.user.name, code, locale: req.user.locale }),
+        new Promise((resolve) => setTimeout(() => resolve({ sent: false, pending: true }), 4000)),
+      ]);
+      sent = !!mail.sent;
+      if (mail.pending) {
+        sendVerifyCode({ to: req.user.email, name: req.user.name, code, locale: req.user.locale }).catch(() => {});
+      }
+    }
     return res.json({
       ok: true,
       channel,
-      sent: mail.sent,
+      sent,
       code: expose(code),
+      expiresInSec: 600,
     });
   });
 
