@@ -59,8 +59,11 @@ async function main() {
   const afterPhone = await j('/v1/auth/verify-phone', { method: 'POST', token, body: { code: reg.verification.phoneCode } });
   assert(afterPhone.user.desk === 'trial', 'trial');
 
-  const list = await j('/v1/strategies', { token });
-  assert(list.strategies.length === 6, `6 presets, veio ${list.strategies.length}`);
+  let list = await j('/v1/strategies', { token });
+  assert(list.strategies.length === 0, `sem presets no cadastro, veio ${list.strategies.length}`);
+  await j('/v1/strategies/restore-presets', { method: 'POST', token });
+  list = await j('/v1/strategies', { token });
+  assert(list.strategies.length === 6, `6 presets após resgate, veio ${list.strategies.length}`);
   const state = await j('/v1/desk/state', { token });
   assert(state.strategies.length === 6, 'desk');
   assert(state.mare && state.mare.label, 'maré');

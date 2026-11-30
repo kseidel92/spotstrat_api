@@ -257,7 +257,6 @@ function createHttp(desk) {
          VALUES ($1,$2,$3,$4,$5) RETURNING *`,
         [email, passwordHash, name || null, phone, locale],
       );
-      await seedPresets(client, inserted.rows[0].id);
       await client.query('COMMIT');
     } catch (err) {
       try { await client.query('ROLLBACK'); } catch (_) { /* already closed */ }
@@ -391,7 +390,6 @@ function createHttp(desk) {
            VALUES ($1,$2,$3,$4, now(), 'none') RETURNING *`,
           [email, googleSub, name || null, 'pt-BR'],
         );
-        await seedPresets(client, inserted.rows[0].id);
         await client.query('COMMIT');
         user = inserted.rows[0];
         created = true;
