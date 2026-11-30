@@ -13,18 +13,22 @@ function isLocalhost(req) {
 }
 
 function requireLocalAdmin(req, res, next) {
-  if (!isLocalhost(req)) {
-    return res.status(403).json({
-      error: 'forbidden',
-      message: 'Backoffice só aceita acesso de localhost.',
-    });
-  }
   const expected = (process.env.BACKOFFICE_TOKEN || '').trim();
+  const got = String(req.headers['x-backoffice-token'] || '').trim();
+  const local = isLocalhost(req);
+
   if (expected) {
-    const got = String(req.headers['x-backoffice-token'] || '').trim();
     if (got !== expected) {
       return res.status(401).json({ error: 'unauthorized', message: 'Token do backoffice inválido.' });
     }
+    return next();
+  }
+
+  if (!local) {
+    return res.status(403).json({
+      error: 'forbidden',
+      message: 'Backoffice remoto exige BACKOFFICE_TOKEN na API. Sem token, só localhost.',
+    });
   }
   return next();
 }
@@ -42,7 +46,7 @@ function mountAdmin(app) {
     res.json({
       ok: true,
       scope: 'backoffice',
-      localOnly: true,
+      localOnly: !(process.env.BACKOFFICE_TOKEN || '').trim(),
       stripe: {
         plans: stripeBilling.stripeConfigured(),
         production: stripeBilling.stripeProductionReady(),

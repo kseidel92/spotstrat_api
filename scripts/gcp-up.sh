@@ -90,6 +90,16 @@ if grep -q '^TRIAL_HOURS=' "$REMOTE_ENV"; then
 else
   echo 'TRIAL_HOURS=0' >>"$REMOTE_ENV"
 fi
+if grep -q '^BACKOFFICE_TOKEN=' "$ROOT/.env"; then
+  bo_tok="$(grep '^BACKOFFICE_TOKEN=' "$ROOT/.env")"
+  if grep -q '^BACKOFFICE_TOKEN=' "$REMOTE_ENV"; then
+    sed -i "s|^BACKOFFICE_TOKEN=.*|$bo_tok|" "$REMOTE_ENV"
+  else
+    echo "$bo_tok" >>"$REMOTE_ENV"
+  fi
+elif ! grep -q '^BACKOFFICE_TOKEN=' "$REMOTE_ENV"; then
+  echo 'BACKOFFICE_TOKEN=' >>"$REMOTE_ENV"
+fi
 "$GCLOUD" compute scp "$REMOTE_ENV" "$VM":/opt/spotstrat/apis/.env --zone="$ZONE" --quiet
 rm -f "$REMOTE_ENV"
 
