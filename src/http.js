@@ -218,6 +218,16 @@ function createHttp(desk) {
   app.get('/v1/health', (_req, res) => {
     res.json({ ok: true, service: 'tradeai' });
   });
+
+  app.get('/relay/meta', (req, res) => {
+    const configured = String(process.env.PUBLIC_API_URL || '').replace(/\/$/, '');
+    const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const home = configured || (host ? `${proto}://${host}` : 'https://api.spotstrat.com');
+    const wsOrigin = home.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+    res.setHeader('cache-control', 'no-store');
+    res.json({ ok: true, homeApiUrl: home, wsOrigin });
+  });
   app.get('/v1/ready', async (_req, res) => {
     try {
       await pool.query('SELECT 1');
@@ -1079,6 +1089,13 @@ function createHttp(desk) {
   });
 
   app.post('/v1/strategies/restore-presets', auth, currentUser, requireDesk, async (req, res) => {
+    const desk = req.profile.desk;
+    if (desk !== 'paper' && desk !== 'pro') {
+      return res.status(402).json({
+        error: 'trial_expired',
+        message: 'O baú com 6 estratégias abre após assinar o plano paper.',
+      });
+    }
     for (const preset of PRESETS) {
       const { rows } = await pool.query(
         'SELECT id FROM strategies WHERE user_id = $1 AND preset_key = $2',

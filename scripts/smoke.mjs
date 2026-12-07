@@ -61,11 +61,22 @@ async function main() {
 
   let list = await j('/v1/strategies', { token });
   assert(list.strategies.length === 0, `sem presets no cadastro, veio ${list.strategies.length}`);
-  await j('/v1/strategies/restore-presets', { method: 'POST', token });
-  list = await j('/v1/strategies', { token });
-  assert(list.strategies.length === 6, `6 presets após resgate, veio ${list.strategies.length}`);
+  let blocked = false;
+  try {
+    await j('/v1/strategies/restore-presets', { method: 'POST', token });
+  } catch (err) {
+    blocked = err.status === 402;
+  }
+  assert(blocked, 'restore-presets bloqueado no trial');
+  if (process.env.STRIPE_ALLOW_SIMULATE === 'true') {
+    await j('/v1/billing/simulate', { method: 'POST', token, body: { tier: 'paper', months: 1 } });
+    await j('/v1/strategies/restore-presets', { method: 'POST', token });
+    list = await j('/v1/strategies', { token });
+    assert(list.strategies.length === 6, `6 presets após plano, veio ${list.strategies.length}`);
+  }
   const state = await j('/v1/desk/state', { token });
-  assert(state.strategies.length === 6, 'desk');
+  const expectedStrategies = process.env.STRIPE_ALLOW_SIMULATE === 'true' ? 6 : 0;
+  assert(state.strategies.length === expectedStrategies, `desk strategies: ${state.strategies.length}`);
   assert(state.mare && state.mare.label, 'maré');
 
   const created = await j('/v1/strategies/prompt', {
@@ -109,12 +120,17 @@ async function main() {
   }
   assert(done.job.status === 'done', done.job.error || done.job.status);
 
-  const id0 = list.strategies[0].id;
-  await j(`/v1/strategies/${id0}/pause`, { method: 'POST', token });
-  await j(`/v1/strategies/${id0}/resume`, { method: 'POST', token });
-  await j(`/v1/strategies/${id0}/reset`, { method: 'POST', token });
-  await j(`/v1/strategies/${job.job.strategy_id}`, { method: 'DELETE', token });
-  await j('/v1/strategies/restore-presets', { method: 'POST', token });
+  list = await j('/v1/strategies', { token });
+  const opId = list.strategies[0]?.id || job.job.strategy_id;
+  await j(`/v1/strategies/${opId}/pause`, { method: 'POST', token });
+  await j(`/v1/strategies/${opId}/resume`, { method: 'POST', token });
+  await j(`/v1/strategies/${opId}/reset`, { method: 'POST', token });
+  if (job.job.strategy_id !== opId) {
+    await j(`/v1/strategies/${job.job.strategy_id}`, { method: 'DELETE', token });
+  }
+  if (process.env.STRIPE_ALLOW_SIMULATE === 'true') {
+    await j('/v1/strategies/restore-presets', { method: 'POST', token });
+  }
 
   const manifest = await j('/v1/lab/manifest', { token });
   assert(manifest.symbols > 10, 'manifest');
