@@ -103,20 +103,26 @@ async function loadUser(userId) {
 
 const GUEST_EMAIL = 'kseidel.si@gmail.com';
 
+function allowHttpGuest() {
+  return process.env.ALLOW_HTTP_GUEST === 'true';
+}
+
 function auth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  if (token) {
-    try {
-      req.auth = jwt.verify(token, process.env.JWT_ACCESS_SECRET);
+  if (!token) {
+    if (allowHttpGuest()) {
+      req.auth = { sub: null, guest: true };
       return next();
-    } catch (_) { /* sessão inválida segue sem trava */ }
+    }
+    return res.status(401).json({ error: 'unauthorized', message: 'Sessão ausente.' });
   }
-  // TRAVA DE AUTENTICAÇÃO COMENTADA — voltar estes retornos.
-  // if (!token) return res.status(401).json({ error: 'unauthorized', message: 'Sessão ausente.' });
-  // return res.status(401).json({ error: 'unauthorized', message: 'Sessão expirada.' });
-  req.auth = { sub: null, guest: true };
-  return next();
+  try {
+    req.auth = jwt.verify(token, process.env.JWT_ACCESS_SECRET);
+    return next();
+  } catch (_) {
+    return res.status(401).json({ error: 'unauthorized', message: 'Sessão expirada.' });
+  }
 }
 
 async function maybeStripeCustomer(user) {
@@ -149,13 +155,14 @@ function createHttp(desk) {
   }
 
   async function currentUser(req, res, next) {
-    if (!req.auth?.sub) {
+    if (!req.auth?.sub && allowHttpGuest()) {
       const found = await pool.query('SELECT id FROM users WHERE email = $1 LIMIT 1', [GUEST_EMAIL]);
       if (found.rows[0]) req.auth = { sub: found.rows[0].id, guest: true };
     }
-    const row = req.auth?.sub ? await loadUser(req.auth.sub) : null;
-    // TRAVA DE AUTENTICAÇÃO COMENTADA — voltar este retorno.
-    // if (!row) return res.status(401).json({ error: 'unauthorized', message: 'Conta não encontrada.' });
+    if (!req.auth?.sub) {
+      return res.status(401).json({ error: 'unauthorized', message: 'Sessão ausente.' });
+    }
+    const row = await loadUser(req.auth.sub);
     if (!row) return res.status(401).json({ error: 'unauthorized', message: 'Conta não encontrada.' });
     const live = await freshUser(row);
     req.user = live;

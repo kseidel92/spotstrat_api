@@ -90,6 +90,11 @@ if grep -q '^TRIAL_HOURS=' "$REMOTE_ENV"; then
 else
   echo 'TRIAL_HOURS=0' >>"$REMOTE_ENV"
 fi
+if grep -q '^ALLOW_HTTP_GUEST=' "$REMOTE_ENV"; then
+  sed -i 's/^ALLOW_HTTP_GUEST=.*/ALLOW_HTTP_GUEST=false/' "$REMOTE_ENV"
+else
+  echo 'ALLOW_HTTP_GUEST=false' >>"$REMOTE_ENV"
+fi
 if grep -q '^BACKOFFICE_TOKEN=' "$ROOT/.env"; then
   bo_tok="$(grep '^BACKOFFICE_TOKEN=' "$ROOT/.env")"
   if grep -q '^BACKOFFICE_TOKEN=' "$REMOTE_ENV"; then

@@ -30,6 +30,20 @@ async function sleep(ms) {
 async function main() {
   const health = await j('/v1/health');
   assert(health.ok, 'health');
+  let anonBlocked = false;
+  try {
+    await j('/v1/strategies');
+  } catch (err) {
+    anonBlocked = err.status === 401;
+  }
+  assert(anonBlocked, 'strategies exige auth sem token');
+  let restoreBlocked = false;
+  try {
+    await j('/v1/strategies/restore-presets', { method: 'POST' });
+  } catch (err) {
+    restoreBlocked = err.status === 401;
+  }
+  assert(restoreBlocked, 'restore-presets exige auth sem token');
   const presets = await j('/v1/presets?locale=pt-BR');
   assert(presets.presets.length === 6, 'presets');
 
